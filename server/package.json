@@ -12,9 +12,16 @@
     "lint": "eslint src --ext .ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "test:ci": "vitest run --coverage",
+    "typecheck": "tsc --noEmit"
   },
-  "keywords": ["crm", "api", "express", "typescript"],
+  "keywords": [
+    "crm",
+    "api",
+    "express",
+    "typescript"
+  ],
   "author": "Orion Team",
   "license": "MIT",
   "dependencies": {
@@ -30,6 +37,7 @@
     "@types/node": "^22.9.3",
     "@typescript-eslint/eslint-plugin": "^8.15.0",
     "@typescript-eslint/parser": "^8.15.0",
+    "@vitest/coverage-v8": "^2.1.9",
     "eslint": "^9.15.0",
     "prisma": "^5.22.0",
     "tsx": "^4.19.2",
