@@ -5,7 +5,7 @@
 # - Security best practices
 # - Layer optimization
 
-FROM node:22
+FROM node:25
 
 WORKDIR /app
 
