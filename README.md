@@ -1,5 +1,7 @@
 # Orion CRM
 
+[![CI](https://github.com/MarouaneDmy/Orion-CRM/actions/workflows/ci.yml/badge.svg)](https://github.com/MarouaneDmy/Orion-CRM/actions/workflows/ci.yml)
+
 A simplified Customer Relationship Management (CRM) application built with the MERN stack (modernized with TypeScript, Vite, and Prisma).
 
 ## Architecture
@@ -100,6 +102,36 @@ The application will be available at `http://localhost:4200`
 - `npm run preview` - Preview production build
 - `npm test` - Run tests
 - `npm run lint` - Lint code
+
+## Continuous Integration
+
+The CI pipeline is defined in `.github/workflows/ci.yml` and runs on GitHub Actions.
+
+| Trigger | Jobs |
+|---|---|
+| Push on any branch | Back-end and front-end in parallel (lint, type check, tests with coverage, build) |
+| Pull request to `main` | Same jobs, then SonarQube Cloud analysis with Quality Gate |
+| Push on `main` | Same jobs, then SonarQube Cloud analysis of the main branch |
+| Manual (`workflow_dispatch`) | Same as above, from the Actions tab |
+
+Coverage summaries are shown on each run page, and coverage reports and builds are kept as artifacts for 7 days.
+
+### Required repository settings
+
+In **Settings > Secrets and variables > Actions**:
+
+- Secret `SONAR_TOKEN`, the SonarQube Cloud analysis token
+- Variable `SONAR_ORGANIZATION`, the SonarQube Cloud organization key
+- Variable `SONAR_PROJECT_KEY`, the SonarQube Cloud project key
+
+Automatic Analysis must be disabled in SonarQube Cloud, since the analysis is run by the CI.
+
+### Run the CI checks locally
+
+```bash
+cd server && npm ci && npm run prisma:generate && npm run lint && npm run typecheck && npm run test:ci && npm run build
+cd ../client && npm ci && npm run lint && npm run typecheck && npm run test:ci && npm run build
+```
 
 ## Project Structure
 
