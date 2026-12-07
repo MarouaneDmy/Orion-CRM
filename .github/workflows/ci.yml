@@ -1,0 +1,192 @@
+# Intégration continue d'Orion CRM
+# Construit et teste le back-end et le front-end en parallèle,
+# puis analyse la qualité et la sécurité du code avec SonarQube Cloud.
+
+name: CI
+
+on:
+  # Toute branche poussée est vérifiée (lint, types, tests, build)
+  push:
+    branches: ['**']
+  # Les pull requests vers main ajoutent l'analyse SonarQube et sa Quality Gate
+  pull_request:
+    branches: [main]
+  # Relance manuelle depuis l'onglet Actions
+  workflow_dispatch:
+
+# Jeton GitHub en lecture seule par défaut (principe du moindre privilège)
+permissions:
+  contents: read
+
+# Une nouvelle exécution sur la même branche annule la précédente, sauf sur main
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  backend:
+    name: Back-end (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    env:
+      # Base SQLite éphémère propre à la CI, ce n'est pas un secret
+      DATABASE_URL: file:./ci.db
+    steps:
+      - name: Récupération du code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installation de Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Installation des dépendances
+        run: npm ci
+
+      - name: Génération du client Prisma
+        run: npm run prisma:generate
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Vérification des types
+        run: npm run typecheck
+
+      - name: Tests et couverture
+        run: npm run test:ci
+
+      - name: Résumé de la couverture
+        run: |
+          node -e 'const s=require("./coverage/coverage-summary.json").total;console.log("### Couverture back-end\n\n| Lignes | Branches | Fonctions |\n|---|---|---|\n| "+s.lines.pct+" % | "+s.branches.pct+" % | "+s.functions.pct+" % |")' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build (TypeScript vers JavaScript)
+        run: npm run build
+
+      - name: Publication du rapport de couverture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-coverage
+          path: server/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publication du build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-dist
+          path: server/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  frontend:
+    name: Front-end (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+    env:
+      # URL relative, Nginx redirigera /api vers le back-end (voir plan de conteneurisation)
+      VITE_API_URL: /api
+    steps:
+      - name: Récupération du code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installation de Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Installation des dépendances
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Vérification des types
+        run: npm run typecheck
+
+      - name: Tests et couverture
+        run: npm run test:ci
+
+      - name: Résumé de la couverture
+        run: |
+          node -e 'const s=require("./coverage/coverage-summary.json").total;console.log("### Couverture front-end\n\n| Lignes | Branches | Fonctions |\n|---|---|---|\n| "+s.lines.pct+" % | "+s.branches.pct+" % | "+s.functions.pct+" % |")' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build (Vite)
+        run: npm run build
+
+      - name: Publication du rapport de couverture
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-coverage
+          path: client/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publication du build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: client/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  sonarqube:
+    name: Analyse SonarQube Cloud
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Sur les pull requests du dépôt (pas les forks, qui n'ont pas accès aux secrets) et sur main
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+      || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    steps:
+      - name: Récupération du code (historique complet pour SonarQube)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Récupération de la couverture back-end
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: backend-coverage
+          path: server/coverage
+
+      - name: Récupération de la couverture front-end
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-coverage
+          path: client/coverage
+
+      # Vitest écrit des chemins relatifs à server/ et client/,
+      # SonarQube les attend relatifs à la racine du dépôt
+      - name: Ajustement des chemins des rapports de couverture
+        run: |
+          sed -i 's#^SF:src/#SF:server/src/#' server/coverage/lcov.info
+          sed -i 's#^SF:src/#SF:client/src/#' client/coverage/lcov.info
+
+      - name: Analyse SonarQube Cloud et Quality Gate
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.qualitygate.wait=true
