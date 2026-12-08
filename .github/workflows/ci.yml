@@ -1,6 +1,7 @@
 # Intégration continue d'Orion CRM
-# Construit et teste le back-end et le front-end en parallèle,
-# puis analyse la qualité et la sécurité du code avec SonarQube Cloud.
+# Construit et teste le back-end et le front-end en parallèle, vérifie que
+# l'application démarre dans ses conteneurs, puis analyse la qualité et la
+# sécurité du code avec SonarQube Cloud.
 
 name: CI
 
@@ -145,6 +146,37 @@ jobs:
           path: client/dist
           if-no-files-found: error
           retention-days: 7
+
+  containers:
+    name: Conteneurs (build, démarrage, smoke test)
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Récupération du code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Construction des images
+        run: docker compose build
+
+      - name: Démarrage de l'application (attente des healthchecks)
+        run: docker compose up -d --wait --wait-timeout 120
+
+      - name: Test de fumée (smoke test)
+        run: |
+          curl -fsS http://localhost:4200/healthz
+          curl -fsS http://localhost:4200/api/health
+          curl -fsS http://localhost:4200/ | grep -q 'id="root"'
+
+      - name: Journaux des conteneurs
+        if: always()
+        run: docker compose logs
+
+      - name: Arrêt et nettoyage
+        if: always()
+        run: docker compose down -v
 
   sonarqube:
     name: Analyse SonarQube Cloud

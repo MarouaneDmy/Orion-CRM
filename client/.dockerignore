@@ -1,0 +1,12 @@
+# Ne jamais envoyer au build Docker
+# (.env est exclu, sinon Vite lirait l'URL de développement de l'API)
+node_modules
+dist
+coverage
+.env
+.env.*
+npm-debug.log*
+
+# Inutiles dans l'image
+Dockerfile
+.dockerignore

@@ -103,13 +103,41 @@ The application will be available at `http://localhost:4200`
 - `npm test` - Run tests
 - `npm run lint` - Lint code
 
+## Run with Docker
+
+Requirements: Docker Desktop (or Docker Engine 24+ with Compose v2).
+
+```bash
+cp .env.example .env          # optional, sets IMAGE_TAG
+docker compose up --build     # or docker-compose up --build
+```
+
+- Application: http://localhost:4200
+- API health check: http://localhost:4200/api/health
+
+| Service | Image | Role |
+|---|---|---|
+| `backend` | `node:22.23-alpine`, multi-stage | Express API, applies Prisma migrations on startup, SQLite stored in the `crm-data` volume |
+| `frontend` | build with `node:22.23-alpine`, served by `nginx:1.30-alpine` | Static React files, proxies `/api` to the backend |
+
+Both containers run as non-root users and expose a Docker healthcheck. The frontend only starts once the backend is healthy.
+
+Useful commands:
+
+```bash
+docker compose ps                 # status and health of the containers
+docker compose logs -f backend    # follow backend logs
+docker compose down               # stop (data is kept in the volume)
+docker compose down -v            # stop and delete the database volume
+```
+
 ## Continuous Integration
 
 The CI pipeline is defined in `.github/workflows/ci.yml` and runs on GitHub Actions.
 
 | Trigger | Jobs |
 |---|---|
-| Push on any branch | Back-end and front-end in parallel (lint, type check, tests with coverage, build) |
+| Push on any branch | Back-end and front-end in parallel (lint, type check, tests with coverage, build), then Docker images build and smoke test with Docker Compose |
 | Pull request to `main` | Same jobs, then SonarQube Cloud analysis with Quality Gate |
 | Push on `main` | Same jobs, then SonarQube Cloud analysis of the main branch |
 | Manual (`workflow_dispatch`) | Same as above, from the Actions tab |

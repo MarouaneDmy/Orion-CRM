@@ -1,0 +1,43 @@
+# Orchestration d'Orion CRM
+# Lancement local avec docker compose up --build
+# Application sur http://localhost:4200, API sur http://localhost:4200/api/health
+
+name: orion-crm
+
+services:
+  backend:
+    build:
+      context: ./server
+    image: ghcr.io/marouanedmy/orion-crm-backend:${IMAGE_TAG:-local}
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      DATABASE_URL: file:/app/data/crm.db
+    volumes:
+      - crm-data:/app/data
+    # Pas de port publié, le back-end n'est joignable que par le front-end
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  frontend:
+    build:
+      context: ./client
+      args:
+        VITE_API_URL: /api
+    image: ghcr.io/marouanedmy/orion-crm-frontend:${IMAGE_TAG:-local}
+    ports:
+      - "4200:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  crm-data:

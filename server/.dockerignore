@@ -1,0 +1,16 @@
+# Ne jamais envoyer au build Docker
+node_modules
+dist
+coverage
+.env
+.env.*
+*.db
+*.db-journal
+npm-debug.log*
+
+# Inutiles dans l'image
+Dockerfile
+.dockerignore
+src/**/*.test.ts
+vitest.config.ts
+eslint.config.js
