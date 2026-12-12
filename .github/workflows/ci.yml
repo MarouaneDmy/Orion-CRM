@@ -1,14 +1,18 @@
-# Intégration continue d'Orion CRM
-# Construit et teste le back-end et le front-end en parallèle, vérifie que
-# l'application démarre dans ses conteneurs, puis analyse la qualité et la
-# sécurité du code avec SonarQube Cloud.
+# Intégration et déploiement continus d'Orion CRM
+# CI   Construit et teste le back-end et le front-end en parallèle, vérifie que
+#      l'application démarre dans ses conteneurs, puis analyse la qualité et la
+#      sécurité du code avec SonarQube Cloud.
+# CD   Sur main et sur les tags de version, publie les images sur GitHub
+#      Container Registry puis les déploie dans un environnement de validation.
 
-name: CI
+name: CI/CD
 
 on:
   # Toute branche poussée est vérifiée (lint, types, tests, build)
   push:
     branches: ['**']
+    # Les tags de version (v1.2.0) déclenchent une release
+    tags: ['v*.*.*']
   # Les pull requests vers main ajoutent l'analyse SonarQube et sa Quality Gate
   pull_request:
     branches: [main]
@@ -222,3 +226,128 @@ jobs:
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
             -Dsonar.qualitygate.wait=true
+
+  # ---------------------------------------------------------------------------
+  # Déploiement continu (CD), uniquement après un push sur main ou un tag vX.Y.Z
+  # ---------------------------------------------------------------------------
+
+  publish:
+    name: Publication de l'image ${{ matrix.service }}
+    needs: [containers, sonarqube]
+    # SonarQube ne tourne pas sur les tags, d'où !failure() au lieu de success()
+    if: >-
+      ${{ !failure() && !cancelled() && github.event_name == 'push'
+      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Seul ce job a le droit d'écrire dans le registre d'images
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - service: backend
+            context: ./server
+            build-args: ''
+          - service: frontend
+            context: ./client
+            build-args: VITE_API_URL=/api
+    steps:
+      - name: Récupération du code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Préparation de Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Connexion à GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Calcul des tags de l'image
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/marouanedmy/orion-crm-${{ matrix.service }}
+          flavor: latest=false
+          tags: |
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Construction et publication de l'image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          build-args: ${{ matrix.build-args }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # SBOM et attestation de provenance, demandés par Docker Scout
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: Déploiement et smoke test
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Chaque exécution apparaît dans l'onglet Deployments du dépôt
+    environment: validation
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Récupération du code (docker-compose.yml)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Choix de la version à déployer (image du commit)
+        run: echo "IMAGE_TAG=sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Connexion à GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Récupération des images publiées
+        run: docker compose pull
+
+      - name: Démarrage de l'application (sans reconstruction)
+        run: docker compose up -d --no-build --wait --wait-timeout 120
+
+      - name: Test de fumée (smoke test)
+        run: |
+          curl -fsS http://localhost:4200/healthz
+          curl -fsS http://localhost:4200/api/health
+          curl -fsS http://localhost:4200/ | grep -q 'id="root"'
+
+      - name: Résumé du déploiement
+        run: |
+          {
+            echo "### Déploiement réussi"
+            echo ""
+            echo "| Service | Image |"
+            echo "|---|---|"
+            echo "| backend | ghcr.io/marouanedmy/orion-crm-backend:${IMAGE_TAG} |"
+            echo "| frontend | ghcr.io/marouanedmy/orion-crm-frontend:${IMAGE_TAG} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Journaux des conteneurs
+        if: always()
+        run: docker compose logs
+
+      - name: Arrêt et nettoyage
+        if: always()
+        run: docker compose down -v
