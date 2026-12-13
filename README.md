@@ -1,6 +1,6 @@
 # Orion CRM
 
-[![CI](https://github.com/MarouaneDmy/Orion-CRM/actions/workflows/ci.yml/badge.svg)](https://github.com/MarouaneDmy/Orion-CRM/actions/workflows/ci.yml)
+[![CI/CD](https://github.com/MarouaneDmy/Orion-CRM/actions/workflows/ci.yml/badge.svg)](https://github.com/MarouaneDmy/Orion-CRM/actions/workflows/ci.yml)
 
 A simplified Customer Relationship Management (CRM) application built with the MERN stack (modernized with TypeScript, Vite, and Prisma).
 
@@ -115,10 +115,10 @@ docker compose up --build     # or docker-compose up --build
 - Application: http://localhost:4200
 - API health check: http://localhost:4200/api/health
 
-| Service | Image | Role |
-|---|---|---|
-| `backend` | `node:22.23-alpine`, multi-stage | Express API, applies Prisma migrations on startup, SQLite stored in the `crm-data` volume |
-| `frontend` | build with `node:22.23-alpine`, served by `nginx:1.30-alpine` | Static React files, proxies `/api` to the backend |
+| Service    | Image                                                              | Role                                                                                      |
+| ---------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `backend`  | `node:22.23-alpine`, multi-stage                                   | Express API, applies Prisma migrations on startup, SQLite stored in the `crm-data` volume |
+| `frontend` | build with `node:22.23-alpine`, served by `nginx:1.30-alpine-slim` | Static React files, proxies `/api` to the backend                                         |
 
 Both containers run as non-root users and expose a Docker healthcheck. The frontend only starts once the backend is healthy.
 
@@ -131,16 +131,48 @@ docker compose down               # stop (data is kept in the volume)
 docker compose down -v            # stop and delete the database volume
 ```
 
-## Continuous Integration
+## CI/CD pipeline
 
-The CI pipeline is defined in `.github/workflows/ci.yml` and runs on GitHub Actions.
+The whole pipeline is defined in `.github/workflows/ci.yml` and runs on GitHub Actions. The `main` branch is protected: every change goes through a pull request whose checks must pass.
 
-| Trigger | Jobs |
-|---|---|
-| Push on any branch | Back-end and front-end in parallel (lint, type check, tests with coverage, build), then Docker images build and smoke test with Docker Compose |
-| Pull request to `main` | Same jobs, then SonarQube Cloud analysis with Quality Gate |
-| Push on `main` | Same jobs, then SonarQube Cloud analysis of the main branch |
-| Manual (`workflow_dispatch`) | Same as above, from the Actions tab |
+| Trigger                                  | Jobs                                                                                                                                                                            |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push on any branch                       | Back-end and front-end in parallel (lint, type check, tests with coverage, build), then Docker images build and smoke test with Docker Compose                                  |
+| Pull request to `main`                   | Same jobs, then SonarQube Cloud analysis with Quality Gate                                                                                                                      |
+| Push on `main` (merge of a pull request) | Same jobs and SonarQube Cloud analysis of `main`, then publication of both images to GitHub Container Registry and deployment to the `validation` environment with a smoke test |
+| Push of a version tag `vX.Y.Z`           | CI jobs, then publication with version tags and deployment                                                                                                                      |
+| Manual (`workflow_dispatch`)             | CI jobs (and SonarQube Cloud on `main`), from the Actions tab                                                                                                                   |
+
+### Continuous deployment
+
+Published images:
+
+- `ghcr.io/marouanedmy/orion-crm-backend`
+- `ghcr.io/marouanedmy/orion-crm-frontend`
+
+| Tag            | Created                                   | Example        |
+| -------------- | ----------------------------------------- | -------------- |
+| `sha-<commit>` | every publication, used by the deployment | `sha-3f2a9c1`  |
+| `latest`       | on `main`                                 | `latest`       |
+| `X.Y.Z`, `X.Y` | on a version tag                          | `1.0.0`, `1.0` |
+
+Each image comes with an SBOM and a provenance attestation. Deployments are listed in the **Deployments** tab of the repository.
+
+Create a release:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Run a published version locally (`docker login ghcr.io` is required if the packages are private):
+
+```bash
+# in .env
+IMAGE_TAG=sha-3f2a9c1
+docker compose pull
+docker compose up -d --no-build
+```
 
 Coverage summaries are shown on each run page, and coverage reports and builds are kept as artifacts for 7 days.
 
@@ -152,7 +184,7 @@ In **Settings > Secrets and variables > Actions**:
 - Variable `SONAR_ORGANIZATION`, the SonarQube Cloud organization key
 - Variable `SONAR_PROJECT_KEY`, the SonarQube Cloud project key
 
-Automatic Analysis must be disabled in SonarQube Cloud, since the analysis is run by the CI.
+Automatic Analysis must be disabled in SonarQube Cloud, since the analysis is run by the CI. Image publication uses the automatic `GITHUB_TOKEN`, no extra secret is needed.
 
 ### Run the CI checks locally
 
