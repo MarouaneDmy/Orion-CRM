@@ -115,10 +115,10 @@ docker compose up --build     # or docker-compose up --build
 - Application: http://localhost:4200
 - API health check: http://localhost:4200/api/health
 
-| Service    | Image                                                              | Role                                                                                      |
-| ---------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `backend`  | `node:22.23-alpine`, multi-stage                                   | Express API, applies Prisma migrations on startup, SQLite stored in the `crm-data` volume |
-| `frontend` | build with `node:22.23-alpine`, served by `nginx:1.30-alpine-slim` | Static React files, proxies `/api` to the backend                                         |
+| Service | Image | Role |
+|---|---|---|
+| `backend` | `node:22.23-alpine`, multi-stage | Express API, applies Prisma migrations on startup, SQLite stored in the `crm-data` volume |
+| `frontend` | build with `node:22.23-alpine`, served by `nginx:1.30-alpine-slim` | Static React files, proxies `/api` to the backend |
 
 Both containers run as non-root users and expose a Docker healthcheck. The frontend only starts once the backend is healthy.
 
@@ -131,17 +131,59 @@ docker compose down               # stop (data is kept in the volume)
 docker compose down -v            # stop and delete the database volume
 ```
 
+## Monitoring with ELK (local)
+
+Logs of the backend (Winston, JSON) and of the frontend (Nginx access logs, JSON) are centralized in a local ELK stack (Elasticsearch, Logstash, Kibana 8.19). The stack is **not** part of the CI/CD pipeline.
+
+Requirements: about 4 GB of free RAM for Docker.
+
+```bash
+# 1. Start ELK and wait until the containers are healthy (1 to 2 minutes)
+docker compose -f docker-compose-elk.yml up -d
+docker compose -f docker-compose-elk.yml ps
+
+# 2. Start the application with its logs sent to Logstash (GELF driver)
+docker compose -f docker-compose.yml -f docker-compose.logging.yml up -d --build
+
+# 3. Create the Kibana data view (once)
+node monitoring/setup-kibana.mjs
+
+# 4. Generate traffic, errors and an activity peak
+node monitoring/generate-traffic.mjs
+```
+
+- Kibana: http://localhost:5601 (Discover, Dashboards)
+- Elasticsearch: http://localhost:9200
+- Index pattern: `orion-crm-logs-*`, one index per day
+
+| File | Role |
+|---|---|
+| `docker-compose-elk.yml` | Elasticsearch, Logstash and Kibana, with memory limits and healthchecks |
+| `docker-compose.logging.yml` | Sends the application containers logs to Logstash (GELF, UDP 12201) |
+| `monitoring/logstash/pipeline/logstash.conf` | Parses JSON logs, normalizes fields, writes to Elasticsearch |
+| `monitoring/setup-kibana.mjs` | Creates the `Orion CRM logs` data view |
+| `monitoring/generate-traffic.mjs` | Generates normal traffic, 400 and 404 errors and a peak of 300 requests |
+
+Main log fields: `service`, `level`, `event`, `http_method`, `route`, `http_status`, `response_time_ms`.
+
+Stop everything:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.logging.yml down
+docker compose -f docker-compose-elk.yml down      # add -v to delete the indexed logs
+```
+
 ## CI/CD pipeline
 
 The whole pipeline is defined in `.github/workflows/ci.yml` and runs on GitHub Actions. The `main` branch is protected: every change goes through a pull request whose checks must pass.
 
-| Trigger                                  | Jobs                                                                                                                                                                            |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Push on any branch                       | Back-end and front-end in parallel (lint, type check, tests with coverage, build), then Docker images build and smoke test with Docker Compose                                  |
-| Pull request to `main`                   | Same jobs, then SonarQube Cloud analysis with Quality Gate                                                                                                                      |
+| Trigger | Jobs |
+|---|---|
+| Push on any branch | Back-end and front-end in parallel (lint, type check, tests with coverage, build), then Docker images build and smoke test with Docker Compose |
+| Pull request to `main` | Same jobs, then SonarQube Cloud analysis with Quality Gate |
 | Push on `main` (merge of a pull request) | Same jobs and SonarQube Cloud analysis of `main`, then publication of both images to GitHub Container Registry and deployment to the `validation` environment with a smoke test |
-| Push of a version tag `vX.Y.Z`           | CI jobs, then publication with version tags and deployment                                                                                                                      |
-| Manual (`workflow_dispatch`)             | CI jobs (and SonarQube Cloud on `main`), from the Actions tab                                                                                                                   |
+| Push of a version tag `vX.Y.Z` | CI jobs, then publication with version tags and deployment |
+| Manual (`workflow_dispatch`) | CI jobs (and SonarQube Cloud on `main`), from the Actions tab |
 
 ### Continuous deployment
 
@@ -150,11 +192,11 @@ Published images:
 - `ghcr.io/marouanedmy/orion-crm-backend`
 - `ghcr.io/marouanedmy/orion-crm-frontend`
 
-| Tag            | Created                                   | Example        |
-| -------------- | ----------------------------------------- | -------------- |
-| `sha-<commit>` | every publication, used by the deployment | `sha-3f2a9c1`  |
-| `latest`       | on `main`                                 | `latest`       |
-| `X.Y.Z`, `X.Y` | on a version tag                          | `1.0.0`, `1.0` |
+| Tag | Created | Example |
+|---|---|---|
+| `sha-<commit>` | every publication, used by the deployment | `sha-3f2a9c1` |
+| `latest` | on `main` | `latest` |
+| `X.Y.Z`, `X.Y` | on a version tag | `1.0.0`, `1.0` |
 
 Each image comes with an SBOM and a provenance attestation. Deployments are listed in the **Deployments** tab of the repository.
 
