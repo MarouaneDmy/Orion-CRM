@@ -1,0 +1,72 @@
+# Stack ELK locale pour centraliser les logs d'Orion CRM
+# Lancement avec docker compose -f docker-compose-elk.yml up -d
+# Kibana sur http://localhost:5601, Elasticsearch sur http://localhost:9200
+# Usage local uniquement, jamais lancé dans la CI (trop lourd)
+
+name: orion-crm-elk
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELK_VERSION:-8.19.24}
+    environment:
+      - discovery.type=single-node
+      # Sécurité désactivée pour un usage local, les ports ne sont ouverts que sur 127.0.0.1
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      # Évite le passage en lecture seule quand le disque du poste est presque plein
+      - cluster.routing.allocation.disk.threshold_enabled=false
+    mem_limit: 2g
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    networks:
+      - elk
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:${ELK_VERSION:-8.19.24}
+    environment:
+      - LS_JAVA_OPTS=-Xms512m -Xmx512m
+      - XPACK_MONITORING_ENABLED=false
+      - PIPELINE_ECS_COMPATIBILITY=disabled
+    mem_limit: 1g
+    volumes:
+      - ./monitoring/logstash/pipeline:/usr/share/logstash/pipeline:ro
+    ports:
+      # Réception des logs des conteneurs (pilote GELF de Docker)
+      - "12201:12201/udp"
+    networks:
+      - elk
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${ELK_VERSION:-8.19.24}
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:5601:5601"
+    networks:
+      - elk
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:5601/api/status | grep -q '\"level\":\"available\"' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+volumes:
+  es-data:
+
+networks:
+  elk:
+    driver: bridge

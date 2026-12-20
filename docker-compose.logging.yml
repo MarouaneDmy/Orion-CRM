@@ -1,0 +1,17 @@
+# Extension de docker-compose.yml qui envoie les logs des conteneurs à Logstash
+# Lancement avec docker compose -f docker-compose.yml -f docker-compose.logging.yml up -d
+# À utiliser une fois la stack ELK démarrée (docker-compose-elk.yml)
+# La CI n'utilise pas ce fichier, elle reste indépendante d'ELK
+
+x-gelf-logging: &gelf-logging
+  driver: gelf
+  options:
+    # Envoi en UDP, si Logstash est arrêté les logs sont perdus mais l'application continue
+    gelf-address: udp://127.0.0.1:12201
+    tag: "{{.Name}}"
+
+services:
+  backend:
+    logging: *gelf-logging
+  frontend:
+    logging: *gelf-logging
