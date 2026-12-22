@@ -163,8 +163,15 @@ node monitoring/generate-traffic.mjs
 | `monitoring/logstash/pipeline/logstash.conf` | Parses JSON logs, normalizes fields, writes to Elasticsearch |
 | `monitoring/setup-kibana.mjs` | Creates the `Orion CRM logs` data view |
 | `monitoring/generate-traffic.mjs` | Generates normal traffic, 400 and 404 errors and a peak of 300 requests |
+| `monitoring/dora-metrics.mjs` | Computes DORA metrics and pipeline KPIs from GitHub Actions, SonarQube Cloud and Elasticsearch |
 
 Main log fields: `service`, `level`, `event`, `http_method`, `route`, `http_status`, `response_time_ms`.
+
+Compute DORA metrics and KPIs (GitHub public API, SonarQube Cloud public API, local Elasticsearch):
+
+```bash
+node monitoring/dora-metrics.mjs
+```
 
 Stop everything:
 
