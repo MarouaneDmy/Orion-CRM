@@ -44,3 +44,6 @@ coverage/
 # Misc
 *.tsbuildinfo
 .cache/
+
+# Rapport généré par monitoring/dora-metrics.mjs
+dora-report.json
