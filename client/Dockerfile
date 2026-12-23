@@ -2,7 +2,7 @@
 
 # ---------- Étape 1, build Vite ----------
 # Image officielle Node.js, branche 22 LTS, variante Alpine (minimale)
-FROM node:22.23-alpine AS build
+FROM node:26.15-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
