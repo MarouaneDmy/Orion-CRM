@@ -164,6 +164,7 @@ node monitoring/generate-traffic.mjs
 | `monitoring/setup-kibana.mjs` | Creates the `Orion CRM logs` data view |
 | `monitoring/generate-traffic.mjs` | Generates normal traffic, 400 and 404 errors and a peak of 300 requests |
 | `monitoring/dora-metrics.mjs` | Computes DORA metrics and pipeline KPIs from GitHub Actions, SonarQube Cloud and Elasticsearch |
+| `monitoring/sonar-report.mjs` | Lists open SonarQube Cloud issues with their rules, Security Hotspots, and the most complex files with their coverage |
 
 Main log fields: `service`, `level`, `event`, `http_method`, `route`, `http_status`, `response_time_ms`.
 
