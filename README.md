@@ -259,34 +259,42 @@ cd ../client && npm ci && npm run lint && npm run typecheck && npm run test:ci &
 ## Project Structure
 
 ```
-p7-dfsjs-starter/
-├── client/                 # Frontend React application
+Orion-CRM/
+├── .github/
+│   ├── workflows/ci.yml        # CI/CD pipeline (tests, images, SonarQube, publication, deployment)
+│   └── dependabot.yml          # Weekly updates of npm packages, GitHub Actions and Docker images
+├── client/                     # Frontend React application
 │   ├── src/
-│   │   ├── components/    # Reusable React components
-│   │   ├── pages/         # Page components
-│   │   ├── hooks/         # Custom React hooks
-│   │   ├── services/      # API client services
-│   │   ├── types/         # TypeScript type definitions
-│   │   ├── App.tsx        # Main App component
-│   │   └── main.tsx       # Application entry point
-│   ├── public/
-│   ├── index.html
-│   ├── package.json
-│   ├── vite.config.ts
-│   └── Dockerfile
-├── server/                # Backend Express application
+│   │   ├── components/         # Reusable React components
+│   │   ├── pages/              # Page components
+│   │   ├── hooks/              # Custom React hooks
+│   │   ├── services/           # API client services
+│   │   ├── types/              # TypeScript type definitions
+│   │   ├── tests/              # Vitest and Testing Library tests, test setup
+│   │   ├── App.tsx             # Main App component
+│   │   └── main.tsx            # Application entry point
+│   ├── Dockerfile              # Multi-stage build, served by Nginx (non-root, port 8080)
+│   ├── nginx.conf              # Static files, /api proxy, security headers, JSON logs
+│   └── vitest.config.ts        # Test and coverage configuration (90 % threshold)
+├── server/                     # Backend Express application
 │   ├── src/
-│   │   ├── controllers/   # Route handlers (HTTP layer)
-│   │   ├── services/      # Business logic layer
-│   │   ├── repositories/  # Data access layer
-│   │   ├── models/        # Data models and schemas
-│   │   ├── routes/        # API route definitions
-│   │   └── index.ts       # Server entry point
-│   ├── prisma/
-│   │   └── schema.prisma  # Database schema
-│   ├── package.json
-│   ├── tsconfig.json
-│   └── Dockerfile
+│   │   ├── controllers/        # Route handlers (HTTP layer)
+│   │   ├── services/           # Business logic layer
+│   │   ├── repositories/       # Data access layer
+│   │   ├── models/             # Zod validation schemas
+│   │   ├── routes/             # API route definitions
+│   │   ├── middlewares/        # Request logging
+│   │   ├── app.ts              # Express application (testable without listen)
+│   │   ├── logger.ts           # Winston JSON logger
+│   │   └── index.ts            # Server entry point
+│   ├── prisma/                 # Database schema and versioned migrations
+│   ├── Dockerfile              # Multi-stage build (non-root, migrations at startup)
+│   └── vitest.config.ts        # Test and coverage configuration (90 % threshold)
+├── monitoring/                 # Logstash pipeline, Kibana setup, traffic, DORA and SonarQube scripts
+├── docker-compose.yml          # Application (backend, frontend, SQLite volume)
+├── docker-compose.logging.yml  # Sends container logs to Logstash (GELF)
+├── docker-compose-elk.yml      # Local ELK stack (Elasticsearch, Logstash, Kibana)
+├── sonar-project.properties    # SonarQube Cloud analysis settings
 └── README.md
 ```
 
