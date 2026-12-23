@@ -89,7 +89,8 @@ The application will be available at `http://localhost:4200`
 - `npm run dev` - Start development server with hot reload
 - `npm run build` - Build for production
 - `npm start` - Start production server
-- `npm test` - Run tests
+- `npm test` - Run tests in watch mode
+- `npm run test:ci` - Run tests once with coverage
 - `npm run lint` - Lint code
 - `npm run prisma:generate` - Generate Prisma client
 - `npm run prisma:migrate` - Run database migrations
@@ -100,8 +101,20 @@ The application will be available at `http://localhost:4200`
 - `npm run dev` - Start development server
 - `npm run build` - Build for production
 - `npm run preview` - Preview production build
-- `npm test` - Run tests
+- `npm test` - Run tests in watch mode
+- `npm run test:ci` - Run tests once with coverage
 - `npm run lint` - Lint code
+
+## Tests
+
+Both applications are tested with Vitest. Tests never need a database or a running API: external dependencies are mocked.
+
+| Part | Location | What is tested |
+|---|---|---|
+| Back-end | `server/src/**/*.test.ts` | Zod schemas, services, repositories (mocked Prisma client), every API route over HTTP (status codes 200, 201, 204, 400, 404, 500), security headers, CORS, logging |
+| Front-end | `client/src/tests/unit/` | API services (mocked axios), lists, forms (create, edit, errors, cancel), dashboard, layout and navigation, with Testing Library |
+
+Coverage reports are written to `coverage/` (open `coverage/index.html`). A minimum threshold of 90 % (lines, statements, functions, branches) is enforced in `vitest.config.ts`: `npm run test:ci` and the CI fail below it.
 
 ## Run with Docker
 
