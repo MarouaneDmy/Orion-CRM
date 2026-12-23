@@ -256,6 +256,22 @@ cd server && npm ci && npm run prisma:generate && npm run lint && npm run typech
 cd ../client && npm ci && npm run lint && npm run typecheck && npm run test:ci && npm run build
 ```
 
+## Technical choices
+
+| Choice | Why |
+|---|---|
+| GitHub Actions, one workflow (`ci.yml`) | Native to the repository, no extra service. Jobs depend on each other (`needs`), so an image is never published if a test, the SonarQube Quality Gate or the container smoke test fails |
+| GitHub Flow, protected `main` | Small team: short branches merged by pull request, every merge is a release. The ruleset requires the four integration checks to pass |
+| Actions pinned by commit SHA, minimal permissions per job | A tag can be moved to malicious code, a SHA cannot. Only the publication job can write packages |
+| SonarQube Cloud with `sonar.qualitygate.wait` | Code quality and security are checked on every pull request, and a failed Quality Gate blocks the merge |
+| Vitest with mocked database and API, 90 % coverage threshold | Fast and reliable tests (97 in a few seconds) that run anywhere. The CI fails if coverage drops |
+| Multi-stage Dockerfiles on official Alpine images, non-root users | Small images without build tools: Docker Scout went from 1 critical and 33 high vulnerabilities on the base image to 0 critical and 1 high on the backend image |
+| Nginx instead of `vite preview` for the frontend | `vite preview` is not meant for production. Nginx serves the static files and proxies `/api`, so the browser talks to a single origin and CORS is not needed |
+| Prisma migrations applied at container startup | The database schema is always in line with the deployed version, with no manual step |
+| GitHub Container Registry, images tagged with the commit SHA | Integrated with the repository, authenticated with the automatic `GITHUB_TOKEN`. The deployment uses exactly the image that was tested, and going back means redeploying a previous tag |
+| Local ELK stack fed by the Docker GELF driver | Centralised JSON logs without adding an agent container, kept outside the CI pipeline |
+| Dependabot | Weekly pull requests for npm packages, GitHub Actions and Docker images, each one checked by the whole CI |
+
 ## Project Structure
 
 ```
